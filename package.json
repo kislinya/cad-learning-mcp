@@ -1,0 +1,17 @@
+{
+  "name": "bb-plugin-cad-learning",
+  "version": "0.2.0",
+  "type": "module",
+  "private": true,
+  "description": "Independent engineering knowledge and review tools for CAD-Lab",
+  "keywords": ["bb-plugin"],
+  "bb": {
+    "name": "CAD Learning",
+    "description": "Локальные инженерные знания, исправления и проверка размеров чертежей.",
+    "branding": { "icon": "Zap" },
+    "server": "./bb-server.js",
+    "skills": ["cadlab-skills"]
+  },
+  "engines": {"bb": ">=0.0", "bbPluginSdk": ">=0.6.86"},
+  "repository": {"type": "git", "url": "https://github.com/kislinya/cad-learning-mcp.git"}
+}
