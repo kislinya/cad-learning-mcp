@@ -1,0 +1,18 @@
+{
+  "document": "Демонстрационный вал.cdw",
+  "doc_type": "drawing",
+  "scope": "demo",
+  "dimensions": [
+    {
+      "label": "Диаметр D",
+      "expected": "20",
+      "actual": "20.25",
+      "unit": "mm",
+      "tolerance_minus": "0.1",
+      "tolerance_plus": "0.2",
+      "requirement_source": "Условный пример, не реальный ГОСТ",
+      "measurement_evidence": "Демонстрационное измерение"
+    }
+  ],
+  "observations": []
+}
