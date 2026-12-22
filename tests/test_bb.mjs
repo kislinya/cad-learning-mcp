@@ -1,11 +1,21 @@
 import {DatabaseSync} from "node:sqlite";
 import assert from "node:assert/strict";
-import {mkdtempSync,rmSync} from "node:fs";
+import {mkdtempSync,rmSync,mkdirSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {join,resolve,dirname} from "node:path";
+import {fileURLToPath} from "node:url";
+import {execFileSync} from "node:child_process";
 import activate from "../bb-server.js";
 const folder=mkdtempSync(join(tmpdir(),"cad-learning-test-"));
 const path=join(folder,"data.db");
+const shared=join(folder,"shared"), docs=join(folder,"docs");
+mkdirSync(shared); mkdirSync(docs);
+process.env.CAD_LEARNING_HOME=shared;
+process.env.CAD_LEARNING_MATERIALS=docs;
+writeFileSync(join(docs,"drawing.txt"),"Проверка диаметра вала");
+const python=execFileSync("python",["-c","import sys;print(sys.executable)"],{encoding:"utf8"}).trim();
+writeFileSync(join(shared,"materials-runtime.json"),JSON.stringify({python,script:resolve(dirname(fileURLToPath(import.meta.url)),"../materials.py")}));
+
 function harness(){
   const db=new DatabaseSync(path),tools=new Map();
   let cli;
@@ -14,7 +24,8 @@ function harness(){
 }
 try{
   let h=harness();
-  assert.equal(h.tools.size,8);
+  assert.equal(h.tools.size,11);
+  assert.equal((await h.call("materials_search",{query:"диаметра"})).results[0].path,"drawing.txt");
   assert.equal((await h.call("health")).active_entries,0);
   const a={kind:"correction",title:"Вал",body:"Размер из задания",mistake:"Размер из образца",source:"user",scope:"project",doc_type:"drawing",user_confirmed:true};
   await assert.rejects(h.call("remember",{...a,user_confirmed:false}));
@@ -35,5 +46,5 @@ try{
   assert.equal((await h.cli.run(["health"])).exitCode,0);
   assert.equal((await h.cli.run(["call","search","{}"])).exitCode,0);
   h.db.close();
-  console.log("BB adapter tests passed: 8 registrations, SQLite persistence, rules, replacement, scope, exact tolerance checks, CLI.");
+  console.log("BB adapter tests passed: 11 registrations, shared materials bridge, SQLite persistence, rules, replacement, scope, exact tolerance checks, CLI.");
 }finally{rmSync(folder,{recursive:true,force:true});}

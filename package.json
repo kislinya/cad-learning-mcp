@@ -1,13 +1,13 @@
 {
   "name": "bb-plugin-cad-learning",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "private": true,
   "description": "Independent engineering knowledge and review tools for CAD-Lab",
   "keywords": ["bb-plugin"],
   "bb": {
     "name": "CAD Learning",
-    "description": "Локальные инженерные знания, исправления и проверка размеров чертежей.",
+    "description": "Инженерные знания, общая библиотека материалов, исправления и проверка размеров.",
     "branding": { "icon": "Zap" },
     "server": "./bb-server.js",
     "skills": ["cadlab-skills"]

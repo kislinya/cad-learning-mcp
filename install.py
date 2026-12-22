@@ -1,5 +1,6 @@
 """Install from the extracted directory. Does not access or modify KompasAgent."""
 import datetime
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,8 @@ import tomllib
 HERE = Path(__file__).resolve().parent
 NAME = "cad_learning"
 SKILL = "cad-learning-workflow"
+OLD_SKILL_HASHES = {"9fab2c9adef43f53e0382f2828aa174f643fe52b7e83a917f38d1153f6a39d96"}
+
 
 def setup(config, skill, executable, server):
     config = Path(config)
@@ -25,7 +28,10 @@ def setup(config, skill, executable, server):
     if existing is not None and existing != desired:
         raise RuntimeError("Конфликт mcp_servers.cad_learning. Существующая настройка не изменена.")
     if skill.exists() and skill.read_bytes() != source.read_bytes():
-        raise RuntimeError("Конфликт существующего навыка. Настройки не изменены.")
+        original = skill.read_bytes().replace(b"\r\n",b"\n")
+        if hashlib.sha256(original).hexdigest() not in OLD_SKILL_HASHES:
+            raise RuntimeError("Конфликт существующего навыка. Настройки не изменены.")
+        shutil.copy2(skill,skill.with_name("SKILL.md.cad-learning-v0.1.bak"))
     if existing is None:
         block = "\n\n[mcp_servers.cad_learning]\ncommand = "+json.dumps(desired["command"],ensure_ascii=False)+"\nargs = "+json.dumps(desired["args"],ensure_ascii=False)+"\n"
         new = old + block.encode("utf-8")
@@ -48,7 +54,7 @@ def setup(config, skill, executable, server):
         finally:
             tmp.unlink(missing_ok=True)
     skill.parent.mkdir(parents=True,exist_ok=True)
-    if not skill.exists():
+    if not skill.exists() or skill.read_bytes()!=source.read_bytes():
         shutil.copyfile(source,skill)
 
 def main():
@@ -60,9 +66,18 @@ def main():
         subprocess.run([sys.executable,"-m","venv",str(env)],check=True)
     subprocess.run([str(exe),"-m","pip","install","-r",str(HERE/"requirements.txt")],check=True)
     subprocess.run([str(exe),str(HERE/"tests"/"test_server.py")],check=True)
+    subprocess.run([str(exe),str(HERE/"tests"/"test_materials.py")],check=True)
     home=Path(os.environ.get("CODEX_HOME") or Path.home()/".codex")
     skill=Path.home()/".agents"/"skills"/SKILL/"SKILL.md"
     setup(home/"config.toml",skill,exe,HERE/"server.py")
+    import materials
+    materials.APP.mkdir(parents=True,exist_ok=True)
+    if not materials.CONFIG.exists():
+        materials.CONFIG.write_text(json.dumps({"folder":str(materials.DEFAULT)},ensure_ascii=False,indent=2),encoding="utf-8")
+    materials.folder().mkdir(parents=True,exist_ok=True)
+    runtime=materials.APP/"materials-runtime.json"
+    runtime.write_text(json.dumps({"python":str(exe),"script":str(HERE/"materials.py")},ensure_ascii=False,indent=2),encoding="utf-8")
+    print("Папка материалов:",materials.folder())
     print("Готово. Перезапустите Codex. Сервер: cad_learning. Навык: cad-learning-workflow.")
     print("Не перемещайте эту папку после установки.")
 if __name__=="__main__":

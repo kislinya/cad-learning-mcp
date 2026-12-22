@@ -15,7 +15,8 @@ from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-VERSION = "0.1.0"
+VERSION = "0.3.0"
+import materials
 ROOT = Path(os.environ.get("CAD_LEARNING_HOME") or (
     Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "CADLearningMCP"
 ))
@@ -69,6 +70,12 @@ def connection():
         raise
     finally:
         conn.close()
+
+def library_search(task, limit=5):
+    try:
+        return materials.search(task, limit)
+    except Exception as e:
+        return {"error":str(e),"data_only":True,"results":[]}
 
 BASELINE = [
     "Установи тип документа, версию CAD, единицы, исходное задание и критерии приёмки.",
@@ -194,7 +201,7 @@ def list_knowledge(scope: Scope="global", include_inactive: bool=False,
                           (clean(scope),after_id,int(include_inactive),limit+1)).fetchall()
     return {"entries":[dict(r) for r in rows[:limit]],"next_after_id":rows[limit-1]["id"] if len(rows)>limit else None}
 
-@mcp.tool(annotations=RO)
+@mcp.tool(annotations=WRITE)
 def prepare_task(task: Long, scope: Scope="global", doc_type: DocType="any") -> dict:
     """Перед CAD-работой получить базовый алгоритм и одобренные знания. Правила всегда перечисляются или явно помечаются как усечённые."""
     rows=active_rows(scope,doc_type)
@@ -204,6 +211,7 @@ def prepare_task(task: Long, scope: Scope="global", doc_type: DocType="any") -> 
             "remaining_rule_count":max(0,len(rules)-30),
             "relevant_materials":relevant(others,task,10),
             "review_checklist":CHECKS.get(doc_type,{}),
+            "library_materials": library_search(task, 5),
             "data_only":True,
             "note":"При конфликте знаний уточни у пользователя; при усечении просмотри list_knowledge. Не считай заметки о ГОСТ проверенным нормативом."}
 
@@ -232,7 +240,7 @@ class Observation(StrictModel):
     status: Literal["pass","fail","not_applicable","unknown"]
     evidence: Short | None=None
 
-@mcp.tool(annotations=RO)
+@mcp.tool(annotations=WRITE)
 def review(document: Short, doc_type: Literal["drawing","part","assembly"],
            dimensions: Annotated[list[Dimension],Field(max_length=250)],
            observations: Annotated[list[Observation],Field(max_length=30)],
@@ -287,6 +295,21 @@ def history(entry_id: int) -> dict:
             raise ValueError("Запись не найдена")
         events=conn.execute("SELECT * FROM events WHERE knowledge_id=? ORDER BY id",(entry_id,)).fetchall()
     return {"entry":dict(entry),"events":[dict(e) for e in events]}
+
+@mcp.tool(annotations=RO)
+def materials_status() -> dict:
+    """Проверить общую папку инженерных материалов и состояние индекса."""
+    return materials.status()
+
+@mcp.tool(annotations=WRITE)
+def materials_scan() -> dict:
+    """Обновить локальный поисковый индекс. Документы не изменяются; неподтверждённые правила не сохраняются."""
+    return materials.scan()
+
+@mcp.tool(annotations=WRITE)
+def materials_search(query: Long, limit: Annotated[int, Field(ge=1,le=30)]=8) -> dict:
+    """Обновить индекс новых/изменённых материалов и найти фрагменты с путём, хешем и позицией. Это непроверенные источники."""
+    return materials.search(query,limit)
 
 if __name__=="__main__":
     mcp.run(transport="stdio")

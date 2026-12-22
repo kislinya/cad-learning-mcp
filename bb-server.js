@@ -1,6 +1,25 @@
 // Independent implementation of the documented BB plugin factory.
 // It never loads, patches or calls private CAD-Lab/KompasAgent code.
-const VERSION = "0.2.0";
+import { readFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { homedir } from "node:os";
+import { join, isAbsolute, basename } from "node:path";
+const VERSION = "0.3.0";
+const runFile = promisify(execFile);
+
+// The Python runtime manifest is written by the user's Codex installer.
+// No document can select the command, executable, script or index location.
+async function library(action, args={}){
+  try{
+    if(!["status","scan","search"].includes(action))throw Error("Unknown materials action");
+    const app = process.env.CAD_LEARNING_HOME || join(process.env.LOCALAPPDATA || homedir(),"CADLearningMCP");
+    const cfg=JSON.parse(await readFile(join(app,"materials-runtime.json"),"utf8"));
+    if(typeof cfg.python!=="string"||typeof cfg.script!=="string"||!isAbsolute(cfg.python)||!isAbsolute(cfg.script)||basename(cfg.script)!=="materials.py")throw Error("Некорректный materials-runtime.json");
+    const {stdout}=await runFile(cfg.python,[cfg.script,action,JSON.stringify(args)],{windowsHide:true,timeout:180000,maxBuffer:2*1024*1024});
+    return JSON.parse(stdout);
+  }catch(e){return {ok:false,error:"Общая библиотека недоступна. Установите или обновите Python MCP 0.3.0 на машине CAD-Lab.",detail:String(e.message??e).slice(0,500),results:[],data_only:true};}
+}
 const baseline = [
   "Раздели эталон оформления и источник размеров. Составь таблицу требований, единиц, допусков и источников.",
   "Не угадывай отсутствующие размеры; уточни у пользователя.",
@@ -125,14 +144,20 @@ export default function activate(bb){
       const r=db.prepare("SELECT * FROM knowledge WHERE scope IN ('global',?) AND id>? AND (?=1 OR active=1) ORDER BY id LIMIT ?").all(scopeOf(a),after,a.include_inactive===true?1:0,l+1);
       return {entries:r.slice(0,l),next_after_id:r.length>l?r[l-1].id:null};
     },
-    prepare_task:a=>{
+    prepare_task:async a=>{
       const task=str(a.task,"task",12000),rows=active(a);
       const rules=rows.filter(r=>["rule","correction"].includes(r.kind));
-      return {baseline,rules_and_corrections:rules.slice(0,30),remaining_rule_count:Math.max(0,rules.length-30),relevant_materials:match(rows.filter(r=>!["rule","correction"].includes(r.kind)),task,10),review_checklist:checks[docOf(a)]??[],data_only:true};
+      return {baseline,rules_and_corrections:rules.slice(0,30),remaining_rule_count:Math.max(0,rules.length-30),relevant_materials:match(rows.filter(r=>!["rule","correction"].includes(r.kind)),task,10),review_checklist:checks[docOf(a)]??[],library_materials:await library("search",{query:task,limit:5}),data_only:true};
     },
-    review:a=>{const report=review(a);const ctx=handlers.prepare_task({task:a.document,scope:a.scope,doc_type:a.doc_type});return {...report,learned_rules_for_manual_review:ctx.rules_and_corrections,remaining_rules:ctx.remaining_rule_count};}
+    review:async a=>{const report=review(a);const ctx=await handlers.prepare_task({task:a.document,scope:a.scope,doc_type:a.doc_type});return {...report,learned_rules_for_manual_review:ctx.rules_and_corrections,remaining_rules:ctx.remaining_rule_count};},
+    materials_status:()=>library("status"),
+    materials_scan:()=>library("scan"),
+    materials_search:a=>{const query=str(a.query,"query",12000);const l=a.limit??8;if(!Number.isInteger(l)||l<1||l>30)throw Error("limit 1–30");return library("search",{query,limit:l});}
   };
   const specs={
+    materials_status:["Проверить общую библиотеку материалов",schema({})],
+    materials_scan:["Обновить поисковый индекс документов",schema({})],
+    materials_search:["Найти материалы с источниками; данные не являются правилами",schema({query:string(12000),limit:{type:"integer",minimum:1,maximum:30}},["query"])],
     health:["Проверить состояние локальной памяти",schema({})],
     remember:["Сохранить одобренное пользователем знание или исправление",schema({...contextFields,kind:en(...kinds),title:string(),body:string(12000),source:string(),mistake:string(4000),user_confirmed:bool,supersedes:id},["kind","title","body","source","user_confirmed"])],
     disable:["Отключить устаревшее правило по просьбе пользователя",schema({entry_id:id,reason:string(),user_confirmed:bool},["entry_id","reason","user_confirmed"])],
@@ -150,14 +175,14 @@ export default function activate(bb){
       try{
         if(argv[0]==="health")return {exitCode:0,stdout:JSON.stringify(handlers.health())};
         if(argv[0]!=="call"||!Object.hasOwn(handlers,argv[1])||argv.length!==3)throw Error("Используйте health или call <tool> '<JSON>'");
-        const out=handlers[argv[1]](inputObj(JSON.parse(argv[2])));
+        const out=await handlers[argv[1]](inputObj(JSON.parse(argv[2])));
         return {exitCode:0,stdout:JSON.stringify(out)};
       }catch(e){return {exitCode:1,stderr:String(e.message??e)};}
     }
   });
   for(const [name,[description,parameters]] of Object.entries(specs)){
     const tool={name:"cad_learning_"+name,description,parameters,async execute(raw){
-      try{return JSON.stringify(handlers[name](inputObj(raw??{})));}
+      try{return JSON.stringify(await handlers[name](inputObj(raw??{})));}
       catch(e){return {content:[{type:"text",text:String(e.message??e)}],isError:true};}
     }};
     // Older SDKs may reject plain JSON Schema; keep CLI working if this happens.

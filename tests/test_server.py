@@ -69,7 +69,7 @@ class TestLearning(unittest.TestCase):
                 async with ClientSession(read,write) as session:
                     await session.initialize()
                     tools=await session.list_tools()
-                    self.assertEqual(len(tools.tools),8)
+                    self.assertEqual(len(tools.tools),11)
                     result=await session.call_tool("health",{})
                     self.assertFalse(result.isError)
                     r=await session.call_tool("remember",{"kind":"rule","title":"Тест","body":"Не угадывать","source":"Тест","user_confirmed":True})
